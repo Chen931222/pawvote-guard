@@ -2,6 +2,7 @@
 
 A pet photo contest that raises money for shelters, with abuse filtering built in.
 Entry for the Kaggle hackathon "PetFinder.my - AI Fur Good" (deadline 2027-02-28 23:59 UTC).
+Live demo: https://pawvote-guard.fly.dev
 
 ![Front page: the live count, the votes held for review and the money raised](docs/front.jpg)
 
@@ -38,7 +39,7 @@ Built so far:
 
 - Detector: synthetic vote-event generator, online features shared by training and serving,
   rule baseline, LightGBM model, evaluation with a leave-one-attack-out test.
-- Site (local only, not deployed): entry form (`/enter.html`) with photo upload and photo
+- Site: entry form (`/enter.html`) with photo upload and photo
   approval; share links (`/?pet=<id>`); front page with live tally, free daily vote, inline
   sandbox checkout for vote packs; a separate "try to rig it" page (`/rig.html`) with
   simulated crowds, held-vote reasons and a live log; and a review desk that releases or rejects held votes.
