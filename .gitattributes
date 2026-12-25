@@ -1,0 +1,3 @@
+# LightGBM cannot read guard/model.txt with Windows line endings, so check everything out as is.
+* text=auto eol=lf
+*.jpg binary

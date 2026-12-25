@@ -24,6 +24,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import lightgbm as lgb
@@ -54,6 +55,9 @@ CARD_FEE_RATE, CARD_FEE_FIXED = 0.03, 1.00
 NETWORK_FREE_CAP = 40
 # A network with more accounts per device than this is not read as a crowd of separate people.
 ACCOUNTS_PER_DEVICE = 1.25
+# An IPv6 /48 holds 256 of the /56 networks the limits are counted on, and one person can rent a whole
+# /48. So the block as a whole gets this many times one network's limit, not 256 times.
+BLOCK_FACTOR = 5
 GATHERING = 3600   # seconds; votes spread wider than this are not one gathering
 # Bought votes move the ranking (owner's decision, 2026-12-22), so they are limited. The network
 # limit backs up the personal one, because a new cookie makes a new person. Checked before the
@@ -69,7 +73,7 @@ PHOTO_DIR = DB_PATH.parent / 'photos'
 
 # Entering a pet. A new photo is seen only by its owner and the review desk until it is approved.
 MAX_BODY = 3_500_000        # bytes; the page shrinks a photo to well under this before sending
-MAX_PIXELS = 24_000_000     # refused before decoding, so a tiny file cannot unpack into gigabytes
+MAX_PIXELS = 4_000_000      # refused before decoding; the page never sends more than 1600 x 1600
 MIN_SIDE = 400
 NETWORK_ENTRY_CAP = 10      # entries per network, 24 h
 PENDING_CAP = 200           # photos waiting at once; bounds the disk an attacker can fill
@@ -169,6 +173,26 @@ create table if not exists entries (
 '''
 
 
+def areas(subnet: str, limit: int) -> list[tuple[str, int]]:
+    """The places a per-network limit is checked, as (pattern for `glob`, limit there): the network
+    itself and, for IPv6, the /48 block around it."""
+    block = re.match(r'net6_[0-9a-f]+_', subnet)
+    return [(subnet, limit)] + ([(block[0] + '*', limit * BLOCK_FACTOR)] if block else [])
+
+
+@contextmanager
+def turn(line: threading.BoundedSemaphore, door):
+    """Slow work, one at a time, with a short line outside. Requests share a fixed pool of threads, so
+    an endless line here would leave none for votes. Whoever finds the line full is told to come back."""
+    if not line.acquire(blocking=False):
+        raise HTTPException(503, 'Too many people are doing this right now. Try again in a moment.')
+    try:
+        with door:
+            yield
+    finally:
+        line.release()
+
+
 class Contest:
     """One count: its votes, the rolling state the features need, and a lock. The real contest is
     one of these. So is each visitor's practice count on the rig page, which is why nothing done
@@ -230,9 +254,10 @@ class Contest:
         return raw, ('frozen' if flagged else 'counted'), reasons[:2]
 
     def network_full(self, subnet: str, t: float) -> bool:
-        n = self.con.execute("select count(*) from votes where subnet=? and kind='free' and ts>=?"
-                        " and status in ('counted','released')", (subnet, t - DAY)).fetchone()[0]
-        return n >= NETWORK_FREE_CAP
+        q = ("select count(*) from votes where subnet glob ? and kind='free' and ts>=?"
+             " and status in ('counted','released')")
+        return any(self.con.execute(q, (where, t - DAY)).fetchone()[0] >= cap
+                   for where, cap in areas(subnet, NETWORK_FREE_CAP))
 
     def paid_left(self, account: str, subnet: str, t: float) -> tuple[int, int]:
         """Votes this person, and this network, may still buy. Held packs use up the limit; declined
@@ -240,8 +265,9 @@ class Contest:
         q = ("select coalesce(sum(pack), 0) from votes where kind='paid'"
              " and status in ('counted','released','frozen') and ")
         person = self.con.execute(q + 'account=?', (account,)).fetchone()[0]
-        net = self.con.execute(q + 'subnet=? and ts>=?', (subnet, t - DAY)).fetchone()[0]
-        return max(PERSON_PAID_CAP - person, 0), max(NETWORK_PAID_CAP - net, 0)
+        net = min(cap - self.con.execute(q + 'subnet glob ? and ts>=?', (where, t - DAY)).fetchone()[0]
+                  for where, cap in areas(subnet, NETWORK_PAID_CAP))
+        return max(PERSON_PAID_CAP - person, 0), max(net, 0)
 
     def card_testing(self, device: str, subnet: str, t: float) -> bool:
         """A run of declines just before a success. The network test catches a tester who changes
@@ -365,8 +391,9 @@ def network(host: str) -> str:
     except ValueError:
         return 'net_unknown'
     ip = getattr(ip, 'ipv4_mapped', None) or ip
-    net = ipaddress.ip_network((ip, 24 if ip.version == 4 else 56), strict=False)
-    return 'net_' + hashlib.sha256(str(net).encode()).hexdigest()[:12]
+    def part(bits: int) -> str:
+        return hashlib.sha256(str(ipaddress.ip_network((ip, bits), strict=False)).encode()).hexdigest()[:12]
+    return f'net_{part(24)}' if ip.version == 4 else f'net6_{part(48)}_{part(56)}'   # see areas()
 
 
 # Behind a platform proxy that puts the visitor's address in a header of its own and overwrites
@@ -525,6 +552,8 @@ def standings(c: Contest, entries: dict[str, dict]) -> dict:
     match = packs = frozen = 0
     for r in c.con.execute("select entry, kind, status, sum(pack) n from votes where status in"
                            " ('counted','released','frozen') group by entry, kind, status"):
+        if r['entry'] not in shelter:
+            continue            # should not happen; one stray vote must not take the page down
         row = tally.get(r['entry'], {'votes': 0, 'frozen': 0})
         if r['status'] == 'frozen':
             row['frozen'] += r['n']
@@ -571,8 +600,8 @@ def get_state(request: Request):
 @app.post('/api/vote')
 def vote(v: VoteIn, request: Request):
     with lock:
+        t = real.now_t()        # first: this can start a new round, which deletes entries
         check_entry(v.entry)
-        t = real.now_t()
         who = visitor_event(request, t)
         if used_free_today(who['account'], t):
             raise HTTPException(409, 'You have used today\'s free vote. It renews tomorrow, or you can add a vote pack.')
@@ -589,8 +618,8 @@ def checkout(v: CheckoutIn, request: Request):
     if digits not in (TEST_CARD_OK, TEST_CARD_DECLINE):
         raise HTTPException(400, 'Sandbox only: use test card 4242 4242 4242 4242. Real cards are never accepted here.')
     with lock:
+        t = real.now_t()        # first: this can start a new round, which deletes entries
         check_entry(v.entry)
-        t = real.now_t()
         who = visitor_event(request, t)
         person, net = real.paid_left(who['account'], who['subnet'], t)
         if v.pack > person:
@@ -630,12 +659,15 @@ def read_photo(b64: str) -> Image.Image:
         im = Image.open(io.BytesIO(base64.b64decode(b64, validate=True)), formats=['JPEG', 'PNG', 'WEBP'])
         if im.width * im.height > MAX_PIXELS:
             raise HTTPException(400, 'That photo is too large. Choose a smaller one.')
+        if min(im.size) < MIN_SIDE:
+            raise HTTPException(400, f'That photo is too small. Each side needs at least {MIN_SIDE} pixels.')
         im = ImageOps.exif_transpose(im).convert('RGB')
     except (binascii.Error, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise HTTPException(400, 'That file could not be read as a photo. Use a JPG, PNG or WebP.') from None
-    if min(im.size) < MIN_SIDE:
-        raise HTTPException(400, f'That photo is too small. Each side needs at least {MIN_SIDE} pixels.')
     return im
+
+
+photo_line, photo_door = threading.BoundedSemaphore(5), threading.Lock()   # one photo in memory at a time
 
 
 def save_photo(im: Image.Image, eid: str, focus: float) -> None:
@@ -679,24 +711,26 @@ def enter(e: EntryIn, request: Request):
     def room() -> None:
         if con.execute("select 1 from entries where account=? and status in ('pending','approved')", (v[0],)).fetchone():
             raise HTTPException(409, 'You already have a pet in this contest. It is one entry per person.')
-        if con.execute('select count(*) from entries where subnet=? and wall>=?',
-                       (subnet, time.time() - DAY)).fetchone()[0] >= NETWORK_ENTRY_CAP:
+        if any(con.execute('select count(*) from entries where subnet glob ? and wall>=?',
+                           (where, time.time() - DAY)).fetchone()[0] >= cap
+               for where, cap in areas(subnet, NETWORK_ENTRY_CAP)):
             raise HTTPException(409, 'Your network has entered as many pets as we take in a day. Try again tomorrow.')
         if con.execute("select count(*) from entries where status='pending'").fetchone()[0] >= PENDING_CAP:
             raise HTTPException(409, 'Too many photos are waiting to be checked. Try again later.')
 
     with lock:
         room()
-    im = read_photo(e.photo)   # slow, so not while votes are waiting for the lock
     eid = 'p' + uuid.uuid4().hex[:12]
     unit = e.age_unit if e.age > 1 else e.age_unit[:-1]
-    with lock:
-        room()
-        save_photo(im, eid, e.focus)
-        con.execute('insert into entries values (?,?,?,?,?,?,?,?,?,?,?)',
-                    (eid, v[0], subnet, time.time(), name, e.species, f'{e.age} {unit}', owner, e.shelter,
-                     story, 'pending'))
-        con.commit()
+    with turn(photo_line, photo_door):
+        im = read_photo(e.photo)   # slow, so not while votes are waiting for the lock
+        with lock:
+            room()
+            save_photo(im, eid, e.focus)
+            con.execute('insert into entries values (?,?,?,?,?,?,?,?,?,?,?)',
+                        (eid, v[0], subnet, time.time(), name, e.species, f'{e.age} {unit}', owner, e.shelter,
+                         story, 'pending'))
+            con.commit()
     return dict(id=eid, status='pending')
 
 
@@ -736,6 +770,7 @@ RIG_KEEP = 20
 RIG_MAX_VOTES = 5000
 rigs: OrderedDict[str, Contest] = OrderedDict()
 rig_lock = threading.Lock()   # one crowd at a time, and never the lock real votes wait for
+rig_line = threading.BoundedSemaphore(8)
 
 
 def rig(request: Request) -> Contest:
@@ -760,7 +795,7 @@ def rig(request: Request) -> Contest:
 
 @app.get('/api/rig')
 def rig_state(request: Request):
-    with rig_lock:
+    with turn(rig_line, rig_lock):
         c = rig(request)
         t = c.now_t()
         log = [dict(ago_s=max(0, round(t - r['ts'])), kind=r['kind'], pack=r['pack'], status=r['status'],
@@ -781,7 +816,7 @@ def rig_run(d: DemoIn, request: Request):
     DEMOS[d.kind](rng, 0, sim.Ids('d' + uuid.uuid4().hex[:6]), np.array([d.entry] * 3), rows)
     if d.kind == 'rally':
         rows = rows[:45]
-    with rig_lock:
+    with turn(rig_line, rig_lock):
         c = rig(request)
         if c.con.execute('select count(*) from votes').fetchone()[0] + len(rows) > RIG_MAX_VOTES:
             raise HTTPException(409, 'This practice count is full. Clear the crowds to start again.')
@@ -792,7 +827,7 @@ def rig_run(d: DemoIn, request: Request):
 
 @app.post('/api/rig/reset')
 def rig_reset(request: Request):
-    with rig_lock:
+    with turn(rig_line, rig_lock):
         v = visitor(request)
         if v and v[0] in rigs:
             rigs.pop(v[0]).con.close()
@@ -804,7 +839,7 @@ def staff_login(body: LoginIn, request: Request, response: Response):
     stored = staff_password()
     if stored is None:
         raise HTTPException(503, 'No staff password has been set, so the review desk is closed.')
-    net, now = client_network(request), time.time()
+    net, now = areas(client_network(request), 1)[-1][0], time.time()   # for IPv6, the whole /48
     with login_lock:
         for k in [k for k, v in login_tries.items() if v[-1] < now - LOGIN_WINDOW]:
             del login_tries[k]

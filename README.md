@@ -143,8 +143,15 @@ visitor id each time and claiming to come from a share link. Fixed the same day:
 - At most 40 free votes per network (IPv4 /24, IPv6 /56) count in 24 hours. The rest wait
   for review. The limit was 20 until a simulated class showed that 20 held genuine votes; 40 is
   about one class. Measured in simulation: 300 patient fresh visitors on one network, 40 counted.
+  An IPv6 /48 holds 256 such networks and can be rented by one person, so the block as a whole gets
+  five times one network's limit. The same goes for vote packs and entries; staff sign-in counts
+  attempts per /48.
 - `X-Forwarded-For` is ignored unless the server is started with `--trust-proxy <ip>`. Behind
   a reverse proxy this must be set, or every visitor shares one network and one cap.
+
+- Slow work waits in a short line: one simulated crowd and one uploaded photo at a time, with a few
+  requests behind it. Whoever finds the line full is asked to try again, so a flood there cannot use
+  up the threads that votes need. Photos over 4 megapixels are refused; the page never sends one.
 
 - Features about the entry being voted for are gone. With them, junk votes sent to a rival got
   the rival's genuine votes held as well. The cost: on attacks never seen in training, the

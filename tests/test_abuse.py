@@ -426,12 +426,7 @@ class AbuseTest(unittest.TestCase):
         self.assertEqual(codes, [200] * 10 + [409] * 2)
 
     def test_named_header_decides_the_network_when_set(self):
-        self.s.stop()
-        os.environ['PAWVOTE_IP_HEADER'] = 'Fly-Client-IP'
-        try:
-            self.assertTrue(self.s.start(), 'server did not restart')
-        finally:
-            del os.environ['PAWVOTE_IP_HEADER']
+        self.behind_proxy()
         nets = set()
         for ip, forged in (('203.0.113.9', '8.8.8.8'), ('203.0.113.77', '9.9.9.9'), ('198.51.100.4', '8.8.8.8')):
             h = dict(self.s.visitor(), **{'Fly-Client-IP': ip, 'X-Forwarded-For': forged})
@@ -464,6 +459,63 @@ class AbuseTest(unittest.TestCase):
         code, desk = self.s.login(self.password)                          # the password is kept
         self.assertEqual((code, self.fetch('/api/review', desk)[0]), (200, 200))
         self.assertEqual(self.enter(me)[0], 200)
+
+    def test_a_vote_as_the_week_runs_out_does_not_break_the_count(self):
+        """The new round deletes the pet being voted for. That vote used to be stored anyway, and
+        the front page could not add it up again."""
+        me = self.s.visitor()
+        eid = self.enter(me)[1]['id']
+        self.assertEqual(self.decide(eid, 'approve'), 200)
+        for path, extra in (('/api/vote', {}), ('/api/checkout', dict(pack=5, card_number='4242424242424242'))):
+            con = sqlite3.connect(self.s.db)
+            con.execute("update meta set v=? where k='start'", (str(time.time() - 9 * 86400),))
+            con.execute("insert or ignore into entries select ?, 'x', 'x', wall, name, species, age, owner, shelter, story,"
+                        " 'approved' from (select 0 wall, 'N' name, 'Cat' species, '2 years' age, 'O' owner,"
+                        " 'Rumah Bulu' shelter, 'story' story)", (eid,))
+            con.commit(); con.close()
+            self.assertEqual(self.s.post(path, dict(entry=eid, **extra), me)[0], 404)
+            self.assertEqual(self.fetch('/api/state')[0], 200)
+
+    def test_a_queue_of_crowds_leaves_room_for_everybody_else(self):
+        me = self.s.visitor()
+        with ThreadPoolExecutor(60) as pool:
+            runs = [pool.submit(self.s.post, '/api/rig/run', dict(kind='farm', entry='kopi'), me) for _ in range(60)]
+            time.sleep(1)
+            began = time.time()
+            self.assertEqual(self.fetch('/api/state')[0], 200)
+            waited = time.time() - began
+            codes = [r.result()[0] for r in runs]
+        self.assertLess(waited, 5)
+        self.assertIn(200, codes)
+        self.assertIn(503, codes)
+        self.assertEqual(self.s.post('/api/rig/reset', {}, me)[0], 200)   # the line empties again
+
+    def test_a_photo_bigger_than_the_page_sends_is_refused(self):
+        me = self.s.visitor()
+        self.assertEqual(self.enter(me, size=(2400, 2400))[0], 400)
+        self.assertEqual(self.enter(me, size=(1600, 1600))[0], 200)
+
+    def behind_proxy(self) -> None:
+        self.s.stop()
+        os.environ['PAWVOTE_IP_HEADER'] = 'Fly-Client-IP'
+        try:
+            self.assertTrue(self.s.start(), 'server did not restart')
+        finally:
+            del os.environ['PAWVOTE_IP_HEADER']
+
+    def test_one_ipv6_block_does_not_get_a_cap_for_every_subnet(self):
+        """Whoever rents a /48 owns 256 of the /56 networks the cap is counted on."""
+        self.behind_proxy()
+        self.s.set_password(secrets.token_urlsafe(12))
+        def guess(ip):
+            return self.s.post('/api/staff/login', dict(password='guess'), {'Fly-Client-IP': ip})[0]
+        self.assertEqual([guess(f'2001:db8:1:{i:02x}00::1') for i in range(6)], [403] * 5 + [429])
+        self.assertEqual(guess('2001:db8:2::1'), 403)
+        crowd = [dict(self.s.visitor(), **{'Fly-Client-IP': f'2001:db8:1:{i % 8:02x}00::{i:x}'}) for i in range(280)]
+        time.sleep(PATIENCE)
+        counted = self.s.counted(crowd)
+        self.assertLessEqual(counted, CAP * 5)
+        self.assertGreater(counted, CAP)      # several homes in one block are still more than one home
 
     def test_restart_survives_a_row_already_damaged(self):
         self.s.stop()
