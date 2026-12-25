@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review desk · The PawVote Count</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <p class="nameplate">The PawVote Count</p>
+  <div class="dateline"><span>Review desk</span><span id="count">Staff only</span><a href="rig.html">Try to rig it</a><a href="./">Back to the front page</a></div>
+</header>
+<main class="desk">
+  <h1>Review desk</h1>
+  <p class="status" id="msg" role="status" aria-live="polite"></p>
+  <form class="signin" id="signin" hidden>
+    <p>Photos and held votes are for the contest's own staff.</p>
+    <input type="text" name="username" value="staff" autocomplete="username" hidden>
+    <label class="field">Staff password
+      <input type="password" name="password" autocomplete="current-password" maxlength="200" required>
+    </label>
+    <button class="primary">Sign in</button>
+  </form>
+  <div id="desk" hidden>
+  <button type="button" class="link" id="signout">Sign out</button>
+  <section aria-labelledby="photos-h">
+    <h2 id="photos-h">Photos waiting</h2>
+    <p class="note">Approve a photo and the pet joins the count. Reject it and the photo is deleted.</p>
+    <div class="waiting" id="photos"></div>
+  </section>
+  <section aria-labelledby="in-h">
+    <h2 id="in-h">In the contest</h2>
+    <p class="note">Take a pet down and its photo and story are deleted and its votes leave the ranking. Money already raised still goes to the shelter. Sample pets are not listed.</p>
+    <div class="waiting" id="approved"></div>
+  </section>
+  <h2 id="votes-h">Held votes</h2>
+  <p class="desknote">Release a vote and it counts toward the ranking and the sponsor match. Reject it and it never will.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th scope="col">When</th><th scope="col">Vote</th><th scope="col">For</th><th scope="col">Why it was held</th><th scope="col">Device · network</th><th scope="col">Decision</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  </div>
+</main>
+<script>
+const H = { 'Content-Type': 'application/json' };
+const signin = document.getElementById('signin'), desk = document.getElementById('desk');
+const say = (text, bad) => { msg.textContent = text; msg.className = 'status' + (bad ? ' bad' : ''); };
+function close(text, bad) {
+  desk.hidden = true; signin.hidden = false;
+  for (const id of ['photos', 'approved']) document.getElementById(id).replaceChildren(); document.getElementById('rows').replaceChildren();
+  document.getElementById('count').textContent = 'Staff only';
+  say(text || '', bad);
+  signin.password.focus();
+}
+// Every call to the desk goes through here, so a session that ran out always leads back to signing in.
+async function call(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: H, body: JSON.stringify(body) } : {});
+  if (r.status === 401) close(desk.hidden ? '' : 'You have been signed out. Sign in again.', !desk.hidden);
+  return r;
+}
+signin.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const b = signin.querySelector('button');
+  b.disabled = true;
+  try {
+    const r = await call('/api/staff/login', { password: signin.password.value });
+    signin.password.value = '';
+    if (!r.ok) { say((await r.json()).detail, true); b.disabled = false; signin.password.focus(); return; }
+    say('');
+    await Promise.all([load(), loadPhotos()]);
+  } catch { say('The review desk could not be reached. Try again.', true); }
+  b.disabled = false;
+});
+document.getElementById('signout').addEventListener('click', async () => {
+  try { await call('/api/staff/logout', {}); close('You are signed out.'); }
+  catch { say('Signing out did not go through. Try again.', true); }
+});
+const ago = s => s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+const msg = document.getElementById('msg');
+async function load() {
+  const res = await call('/api/review');
+  if (res.status === 401) return;
+  if (!res.ok) { msg.textContent = 'The review desk could not load. Reload the page.'; msg.className = 'status bad'; return; }
+  const list = await res.json();
+  signin.hidden = true; desk.hidden = false;
+  document.getElementById('count').textContent = list.length >= 200 ? 'Showing the latest 200 held votes' : `${list.length} held`;
+  const body = document.getElementById('rows');
+  body.replaceChildren(...(list.length ? list.map(v => {
+    const tr = document.createElement('tr');
+    const cells = [ago(v.ago_s), v.kind === 'paid' ? `Pack of ${v.pack}` : 'Free vote', v.entry_name,
+      v.reasons.join('; ') || 'Unusual pattern', `${v.device} · ${v.subnet}`];
+    cells.forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.append(td); });
+    const td = document.createElement('td'); const acts = document.createElement('div'); acts.className = 'acts';
+    for (const [action, label] of [['release', 'Release'], ['reject', 'Reject']]) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      b.setAttribute('aria-label', `${label} vote ${v.id} for ${v.entry_name}`);
+      b.addEventListener('click', async () => {
+        const r = await call(`/api/review/${v.id}`, { action });
+        if (r.status === 401) return;
+        msg.className = 'status' + (r.ok ? '' : ' bad');
+        msg.textContent = r.ok ? `Vote ${v.id} ${action === 'release' ? 'released and now counts' : 'rejected'}.` : 'That vote was already decided.';
+        load();
+      });
+      acts.append(b);
+    }
+    td.append(acts); tr.append(td);
+    return tr;
+  }) : [Object.assign(document.createElement('tr'), { innerHTML: '<td colspan="6" class="empty">Nothing is waiting. Held votes appear here the moment the filter stops them.</td>' })]));
+}
+async function loadPhotos() {
+  const res = await call('/api/review/entries');
+  if (!res.ok) return;
+  const list = await res.json();
+  const show = (id, some, none) => document.getElementById(id).replaceChildren(...(some.length ? some.map(photo)
+    : [Object.assign(document.createElement('p'), { className: 'empty', textContent: none })]));
+  show('photos', list.filter(e => e.status === 'pending'), 'No photos are waiting.');
+  show('approved', list.filter(e => e.status === 'approved'), 'No owner has a pet in the contest yet.');
+}
+function photo(e) {
+    const fig = document.createElement('figure');
+    const img = Object.assign(document.createElement('img'), { width: 1200, height: 800, alt: e.photo_alt, src: '/' + e.photo });
+    const cap = document.createElement('figcaption');
+    cap.append(Object.assign(document.createElement('h3'), { textContent: e.name }),
+      Object.assign(document.createElement('p'), { textContent: `${e.about} · entered by ${e.owner} for ${e.shelter} · ${ago(e.ago_s)}` }),
+      Object.assign(document.createElement('p'), { textContent: e.story }));
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const done = { approve: `${e.name} is in the count.`, reject: `${e.name}'s photo was rejected and deleted.`, remove: `${e.name} was taken down and the photo is deleted.` };
+    const choice = (label, what, onclick) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+      b.setAttribute('aria-label', what);
+      b.addEventListener('click', onclick);
+      return b;
+    };
+    const send = action => async () => {
+      const r = await call(`/api/review/entries/${e.id}`, { action });
+      if (r.status === 401) return;
+      say(r.ok ? done[action] : 'That entry has already been decided.', !r.ok);
+      loadPhotos(); load();
+    };
+    const start = () => acts.replaceChildren(...(e.status === 'pending'
+      ? [choice('Approve', `Approve the photo of ${e.name}`, send('approve')), choice('Reject', `Reject the photo of ${e.name}`, send('reject'))]
+      : [choice('Take down', `Take down ${e.name}`, () => {   // cannot be undone, so it asks once
+        const keep = choice('Keep', `Keep ${e.name} in the contest`, () => { start(); acts.firstChild.focus(); });
+        acts.replaceChildren(choice('Delete for good', `Delete ${e.name}'s photo for good`, send('remove')), keep);
+        keep.focus();
+      })]));
+    start();
+    cap.append(acts); fig.append(img, cap);
+    return fig;
+}
+call('/api/staff').then(r => r.json()).then(s => {
+  if (!s.signed_in) return close();
+  load(); loadPhotos();
+}).catch(() => say('The review desk could not load. Reload the page.', true));
+</script>
+</body>
+</html>

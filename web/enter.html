@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enter your pet · The PawVote Count</title>
+<meta name="description" content="Enter your pet in the photo contest and choose the shelter its votes will pay for.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <p class="nameplate">The PawVote Count</p>
+  <div class="dateline"><span>Entries are open</span><span>Demo edition: sandbox payments</span><a href="./">Back to the front page</a></div>
+</header>
+<main class="desk entry-page">
+  <h1>Enter your pet</h1>
+  <p class="deck" id="deck">One photo, one pet per person, free. Your friends vote, and the money goes to the shelter you pick.</p>
+  <p class="status" id="msg" role="status" aria-live="polite"></p>
+  <form class="entry" id="entry" novalidate>
+    <section aria-labelledby="photo-h">
+      <h2 id="photo-h">The photo</h2>
+      <label class="field">Choose a photo
+        <input type="file" name="file" accept="image/jpeg,image/png,image/webp" required>
+      </label>
+      <p class="note">JPG, PNG or WebP. It is shrunk on your device, and location data is removed before it is sent.</p>
+      <div class="crops" id="crops" hidden>
+        <figure><img id="crop-wide" width="1200" height="800" alt="Preview of the front page photo"><figcaption>If your pet leads</figcaption></figure>
+        <figure><img id="crop-square" width="320" height="320" alt="Preview of the list photo"><figcaption>In the list</figcaption></figure>
+      </div>
+      <label class="field" id="focus-field" hidden>Move the crop
+        <input type="range" name="focus" min="0" max="1" step="0.02" value="0.4">
+      </label>
+    </section>
+    <section aria-labelledby="pet-h">
+      <h2 id="pet-h">Your pet</h2>
+      <label class="field">Pet's name <input name="name" maxlength="24" autocomplete="off" required></label>
+      <div class="pair">
+        <label class="field">Kind
+          <select name="species"><option>Cat</option><option>Dog</option><option>Rabbit</option><option>Bird</option></select>
+        </label>
+        <label class="field">Age <input name="age" type="number" inputmode="numeric" min="1" max="40" required></label>
+        <label class="field">In
+          <select name="age_unit"><option value="years">years</option><option value="months">months</option></select>
+        </label>
+      </div>
+      <label class="field">Two sentences about them
+        <textarea name="story" rows="3" minlength="10" maxlength="200" required aria-describedby="story-n"></textarea>
+      </label>
+      <p class="note" id="story-n">Up to 200 characters. Leave out phone numbers and addresses.</p>
+      <label class="field">Your first name, shown on the page <input name="owner" maxlength="24" autocomplete="given-name" required></label>
+    </section>
+    <fieldset>
+      <legend>Who the votes pay for</legend>
+      <div class="shelters" id="shelters"></div>
+      <p class="note">These shelters are invented for the demo.</p>
+    </fieldset>
+    <label class="check"><input type="checkbox" name="mine" required> <span>This is my pet and my photo, and it may be shown on this site. I can withdraw it from this browser at any time.</span></label>
+    <div class="acts"><button type="submit" class="primary">Enter the contest</button></div>
+  </form>
+</main>
+<script src="enter.js" defer></script>
+</body>
+</html>

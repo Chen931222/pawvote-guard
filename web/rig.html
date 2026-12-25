@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try to rig it · The PawVote Count</title>
+<meta name="description" content="Send simulated bots, click farms and card testers at a pet photo contest and see which votes are held, and why.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <p class="nameplate">The PawVote Count</p>
+  <div class="dateline"><span>The filter, in the open</span><a href="review.html">Review desk (staff)</a><a href="./">Back to the front page</a></div>
+</header>
+<main class="page">
+  <div class="lead">
+    <h1>Try to rig it</h1>
+    <p class="deck">The sponsor only pays for votes that pass the count. Attack this practice copy and see what gets through.</p>
+    <section class="cheat" aria-labelledby="cheat-h">
+      <h2 id="cheat-h">Send a crowd</h2>
+      <p class="note">Pick an animal and a crowd. Every simulated vote goes through the same scoring as a real one. The copy is yours alone, and nothing here touches the real count.</p>
+      <label class="field">Target entry
+        <select id="cheat-entry"></select>
+      </label>
+      <div class="crowds">
+        <button type="button" data-crowd="script">A script on a timer</button>
+        <button type="button" data-crowd="farm">A paid click farm</button>
+        <button type="button" data-crowd="proxy">A script behind rotating proxies</button>
+        <button type="button" data-crowd="cardtest">Stolen-card testing</button>
+        <button type="button" data-crowd="rally" class="genuine">A real class rallying together</button>
+      </div>
+      <p class="target" id="target"></p>
+      <p class="status" id="cheat-out" role="status" aria-live="polite"></p>
+      <p class="more"><button type="button" class="link" id="cheat-reset">Clear the simulated crowds</button></p>
+    </section>
+  </div>
+  <aside class="rail" aria-label="What the filter did">
+    <section class="held" aria-labelledby="held-h">
+      <h2 id="held-h">Held for review</h2>
+      <p class="bignum"><span id="held-n">0</span> <span class="unit">votes</span></p>
+      <ul class="reasons" id="held-why"></ul>
+    </section>
+    <section class="wire" aria-labelledby="wire-h">
+      <h2 id="wire-h">The wire</h2>
+      <ol id="wire" class="wirelist" tabindex="0" aria-labelledby="wire-h"></ol>
+    </section>
+  </aside>
+</main>
+<script src="rig.js" defer></script>
+</body>
+</html>

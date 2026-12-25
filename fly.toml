@@ -1,0 +1,23 @@
+# One small always-on machine with a 1 GB volume. See README, "Putting it online".
+app = "pawvote-guard"          # app names are global on Fly.io; change it if this one is taken
+primary_region = "iad"         # cheapest region; Singapore (sin) costs about 27% more
+
+[env]
+  PAWVOTE_IP_HEADER = "Fly-Client-IP"
+
+[[mounts]]
+  source = "pawvote_data"
+  destination = "/data"
+  initial_size = "1gb"
+  scheduled_snapshots = false  # demo data only; a new round wipes it anyway
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"   # the demo must answer judges at once
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

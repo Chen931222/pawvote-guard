@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!uv.lock
+!app
+!guard
+!sim
+!web
+**/__pycache__

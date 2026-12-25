@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The PawVote Count: a pet photo contest that funds animal care</title>
+<meta name="description" content="Enter your pet, rally your friends, and every counted vote funds a shelter you choose.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#tally">Skip to the count</a>
+
+<header class="masthead">
+  <p class="nameplate">The PawVote Count</p>
+  <div class="dateline">
+    <span id="dl-day">Day 6 of 7</span>
+    <span id="dl-clock" aria-live="off">The count closes in …</span>
+    <span>Demo edition: simulated crowd, sandbox payments, a new round each time the count closes</span>
+  </div>
+</header>
+
+<main class="page">
+  <section class="lead" aria-labelledby="headline">
+    <h1 id="headline">Counting the votes</h1>
+    <div class="call" id="call">
+      <p>Enter your pet, rally your friends, and their votes pay for a shelter you choose.</p>
+      <a class="button primary" href="enter.html">Enter your pet</a>
+    </div>
+    <section class="mine" id="mine" aria-labelledby="mine-h" hidden>
+      <img id="mine-img" width="320" height="320" alt="">
+      <div>
+        <h2 id="mine-h"></h2>
+        <p id="mine-text"></p>
+        <div class="acts" id="mine-acts">
+          <button type="button" class="primary" id="mine-share">Share the link</button>
+          <button type="button" class="link" id="mine-leave">Withdraw</button>
+        </div>
+        <div id="mine-sure" hidden>
+          <p id="mine-sure-text"></p>
+          <div class="acts"><button type="button" id="mine-yes">Withdraw and delete</button><button type="button" id="mine-no">Keep my pet in</button></div>
+        </div>
+      </div>
+    </section>
+    <figure class="front" id="front" hidden>
+      <img id="front-img" width="1200" height="800" alt="">
+      <figcaption>
+        <p id="front-story"></p>
+        <p class="note" id="front-note"></p>
+      </figcaption>
+    </figure>
+    <p class="deck" id="deck">Loading the latest count.</p>
+
+    <div class="howto">
+      <p><strong>Entering is free.</strong> One pet per person. You pick the shelter, and a person checks the photo before it joins the count.</p>
+      <p><strong>One free vote a day.</strong> For every free vote that is counted, a sponsor gives RM <span data-match>0.50</span> to that pet's shelter.</p>
+      <p><strong>Vote packs.</strong> Give your pet or a friend's a push, up to <span data-cap>50</span> per person in the whole contest. RM <span data-price>1.00</span> a vote, paid in sandbox here.</p>
+      <p><strong>Where it goes.</strong> A pet's votes raise money for the shelter its owner picked. Win or lose, the shelter keeps it.</p>
+    </div>
+
+    <p class="status" id="notice" role="status" aria-live="polite"></p>
+    <ol class="tally" id="tally" aria-label="Entries, ranked by counted votes"></ol>
+  </section>
+
+  <aside class="rail" aria-label="The count desk">
+    <section class="held" aria-labelledby="held-h">
+      <h2 id="held-h">Held for review</h2>
+      <p class="bignum"><span id="held-n">0</span> <span class="unit">votes</span></p>
+      <p class="note">Held votes do not move the ranking and earn nothing from the sponsor until a person clears them.</p>
+      <ul class="reasons" id="held-why"></ul>
+      <p class="more"><a href="rig.html">Try to rig a practice copy of the count</a></p>
+    </section>
+
+    <section class="money" aria-labelledby="money-h">
+      <h2 id="money-h">Raised so far</h2>
+      <p class="bignum">RM <span id="money-total">0</span></p>
+      <dl class="ledger">
+        <div><dt>Sponsor match on free votes</dt><dd>RM <span id="money-match">0</span></dd></div>
+        <div><dt>Vote packs</dt><dd>RM <span id="money-packs">0</span></dd></div>
+      </dl>
+      <h3>By shelter</h3>
+      <dl class="ledger" id="money-shelters"></dl>
+      <p class="note">Before card fees. Sandbox figures: no real money has moved, and the shelters are invented.</p>
+    </section>
+  </aside>
+</main>
+
+<footer class="colophon">
+  <h2>How this count works</h2>
+  <div class="cols">
+    <p>Every vote is scored the moment it arrives, using only what happened before it: how many accounts share a device or a network, how regular the timing is, how quickly the vote followed the page opening, how a card has behaved. A short list of limits looks at it first, then a small tree model. A free vote is held when it breaks any one limit, when the model flags it, or when its network has already had 40 free votes counted in 24 hours. A paid pack within the limit counts at once, unless it follows a run of declined cards.</p>
+    <p>The model was trained on simulated voters and simulated attacks, not on real abuse. It is here to show the mechanism, and its numbers on this page describe this demo only. The twelve sample pets and their starting votes are simulated too. Payments run in sandbox with test cards; real card numbers are refused.</p>
+    <p>The whole thing is one small server and one file database. Scoring a vote takes a few milliseconds of CPU and calls no outside service, so running it costs the same on a quiet day as on a busy one.</p>
+  </div>
+  <h2 class="credits-h">Photographs</h2>
+  <p class="credits">All from Wikimedia Commons, cropped. These are the twelve sample entries. The animals pictured have no connection to this contest. <a href="https://commons.wikimedia.org/wiki/File:Calico_Cat_in_2024.jpg">Mochi</a> by Vitorperrut555 (CC0), <a href="https://commons.wikimedia.org/wiki/File:Kucing_belang_perang_(brown_mackerel_tabby_cat).JPG">Kopi</a> by Kerina yin (public domain), <a href="https://commons.wikimedia.org/wiki/File:Cat_portrait_(Unsplash).jpg">Tiger</a> by Anton Petrov (CC0), <a href="https://commons.wikimedia.org/wiki/File:Kucing_belang_jingga_(orange_mackerel_tabby_cat).JPG">Oyen</a> by Kerina yin (public domain), <a href="https://commons.wikimedia.org/wiki/File:3_year_old_calico_cat.jpg">Putih</a> by Babelball (CC0), <a href="https://commons.wikimedia.org/wiki/File:Tabby_cat_with_blue_eyes-3336579.jpg">Comel</a> by AdinaVoicu (CC0), <a href="https://commons.wikimedia.org/wiki/File:Tortoiseshell_tabby_calico_cat_(torbico).jpg">Manja</a> by ContraCircuit (CC0), <a href="https://commons.wikimedia.org/wiki/File:Resting_dog_face_(31037176525).jpg">Bintang</a> by David Whelan (CC0), <a href="https://commons.wikimedia.org/wiki/File:Puppy_and_the_Tansies.jpg">Luna</a> by Kravencool67 (CC0), <a href="https://commons.wikimedia.org/wiki/File:Karjalankarhukoira,_Karelian_Bear_Dog,_head_with_tracking_collar.jpg">Max</a> by Uusijani (CC0), <a href="https://commons.wikimedia.org/wiki/File:Cute_street_puppy.jpg">Coco</a> by Monikaa Baskar (CC0), <a href="https://commons.wikimedia.org/wiki/File:Half_sleeping_face_dog.jpg">Lucky</a> by Prasanth 05 (CC0).</p>
+</footer>
+
+<template id="row">
+  <li class="row">
+    <span class="rank"></span>
+    <img class="plate" width="320" height="320" loading="lazy" alt="">
+    <div class="who">
+      <h2></h2>
+      <p class="about"></p>
+      <p class="about cause"></p>
+    </div>
+    <p class="story"></p>
+    <div class="bar" aria-hidden="true"><i class="counted"></i><i class="heldbar"></i></div>
+    <p class="figs"><b class="votes"></b> <span class="heldfig"></span></p>
+    <div class="acts">
+      <button type="button" class="primary vote">Vote</button>
+      <button type="button" class="add">Add votes</button>
+      <button type="button" class="link share">Share</button>
+    </div>
+    <form class="checkout" hidden novalidate>
+      <fieldset>
+        <legend>Add votes</legend>
+        <div class="packs"></div>
+        <p class="note left"></p>
+        <p class="note reach"></p>
+      </fieldset>
+      <label class="field">Card number
+        <input name="card" inputmode="numeric" autocomplete="off" value="4242 4242 4242 4242">
+      </label>
+      <p class="note">Sandbox only. Use 4242 4242 4242 4242 to pay, or 4000 0000 0000 0002 to see a decline.</p>
+      <div class="acts">
+        <button type="submit" class="primary">Pay in sandbox</button>
+        <button type="button" class="cancel">Cancel</button>
+      </div>
+    </form>
+  </li>
+</template>
+
+<script src="app.js" defer></script>
+</body>
+</html>

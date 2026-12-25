@@ -1,0 +1,30 @@
+{
+ "threshold": 0.0040969029450888495,
+ "target_fpr": 0.01,
+ "features": [
+  "kind_paid",
+  "pack",
+  "pay_failed",
+  "log_account_age",
+  "log_dwell",
+  "log_secs_to_deadline",
+  "dev_events_10m",
+  "dev_events_24h",
+  "dev_accounts_24h",
+  "dev_cards_24h",
+  "dev_gap_cv",
+  "sub_events_10m",
+  "sub_accounts_24h",
+  "card_n_24h",
+  "card_fail_rate_24h",
+  "acct_events",
+  "acct_entries",
+  "acct_return_rate"
+ ],
+ "trained_on": "synthetic",
+ "contests": 16,
+ "holdout": 4,
+ "seed": 11,
+ "events": 42292,
+ "holdout_recall": 1.0
+}
