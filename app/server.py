@@ -27,6 +27,10 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+# Votes are scored one at a time. With more threads LightGBM spends about ten times the processor time
+# on the same answer, and a small rented machine has one slow core. Must be set before the import.
+os.environ.setdefault('OMP_NUM_THREADS', '1')
+
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -77,6 +81,13 @@ MAX_PIXELS = 4_000_000      # refused before decoding; the page never sends more
 MIN_SIDE = 400
 NETWORK_ENTRY_CAP = 10      # entries per network, 24 h
 PENDING_CAP = 200           # photos waiting at once; bounds the disk an attacker can fill
+
+# The bill. A host that has no spending limit gets one here: when the month's traffic, both ways, reaches
+# PAWVOTE_MONTHLY_GB the server records that and exits with code 0, and fly.toml leaves it stopped. Unset
+# means no limit. One network may use only a part of it per day, so one person cannot close the site.
+MONTHLY_BYTES = float(os.environ.get('PAWVOTE_MONTHLY_GB') or 0) * 1e9
+NETWORK_DAILY_BYTES = 300e6    # about 160 visits that load every photo
+REQUEST_OVERHEAD = 5000        # bytes added per request for encryption and headers we do not see
 
 # pending -> approved or rejected; approved -> removed by staff; pending or approved -> withdrawn by
 # the owner. Only the first two have a photo.
@@ -691,6 +702,77 @@ async def limit_body(request: Request, call_next):
     return await call_next(request)
 
 
+class Meter:
+    """Outermost layer: counts the bytes of every request and answer. The numbers are changed only here,
+    on the event loop; keep_count() stores them."""
+    month, used = '', 0.0
+    day, networks = 0, {}      # today, and bytes per network today
+    full = threading.Event()
+
+    def __init__(self, app):
+        self.app = app
+
+    @classmethod
+    def add(cls, net: str, n: int) -> None:
+        month, day = time.strftime('%Y-%m', time.gmtime()), int(time.time() // DAY)
+        if month != cls.month:
+            cls.month, cls.used = month, 0.0
+        if day != cls.day:
+            cls.day, cls.networks = day, {}
+        cls.used += n
+        cls.networks[net] = cls.networks.get(net, 0) + n
+        if cls.used >= MONTHLY_BYTES:
+            cls.full.set()
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http' or not MONTHLY_BYTES:
+            return await self.app(scope, receive, send)
+        net = areas(client_network(Request(scope)), 1)[-1][0]   # for IPv6, the whole /48
+        self.add(net, REQUEST_OVERHEAD)
+
+        async def counted_receive():
+            message = await receive()
+            self.add(net, len(message.get('body', b'')))
+            return message
+
+        async def counted_send(message):
+            self.add(net, len(message.get('body', b'')))
+            await send(message)
+
+        if self.networks[net] > NETWORK_DAILY_BYTES:
+            busy = JSONResponse({'detail': 'Your network has loaded a lot from this site today. Try again tomorrow.'}, 429)
+            return await busy(scope, receive, counted_send)
+        await self.app(scope, counted_receive, counted_send)
+
+
+app.add_middleware(Meter)      # added last, so it sees everything
+
+
+def load_count() -> bool:
+    """Pick up this month's traffic. False if it is already used up."""
+    with lock:
+        row = con.execute("select v from meta where k='traffic'").fetchone()
+    month, _, used = (row[0] if row else ' 0').partition(' ')
+    if month == time.strftime('%Y-%m', time.gmtime()):
+        Meter.month, Meter.used = month, float(used)
+    return Meter.used < MONTHLY_BYTES
+
+
+def keep_count() -> None:
+    """Store the count every few seconds, and close the site when the month's traffic is used up."""
+    while True:
+        full = Meter.full.wait(5)
+        with lock:             # nobody is halfway through a vote while we hold this
+            try:
+                con.execute("insert or replace into meta values ('traffic', ?)", (f'{Meter.month} {Meter.used:.0f}',))
+                con.commit()
+            except sqlite3.Error as e:     # a full disk must not switch the limit off
+                print('Could not store the traffic count:', e, flush=True)
+            if full:
+                print(f'Closed: this month\'s traffic limit of {MONTHLY_BYTES / 1e9:g} GB is used up.', flush=True)
+                os._exit(0)
+
+
 @app.post('/api/entries')
 def enter(e: EntryIn, request: Request):
     v = visitor(request)
@@ -977,5 +1059,9 @@ if __name__ == '__main__':
         except ValueError as e:
             sys.exit(f'{e} Nothing was changed.')
         sys.exit(print('Staff password set. Anyone signed in has been signed out.'))
+    if MONTHLY_BYTES:
+        if not load_count():
+            sys.exit(print(f'Not opening: this month\'s traffic limit of {MONTHLY_BYTES / 1e9:g} GB is used up.'))
+        threading.Thread(target=keep_count, daemon=True).start()
     uvicorn.run(app, host=a.host, port=a.port, proxy_headers=bool(a.trust_proxy),
                 forwarded_allow_ips=a.trust_proxy or '')

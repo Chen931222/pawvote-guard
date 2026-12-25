@@ -4,6 +4,10 @@ primary_region = "iad"         # cheapest region; Singapore (sin) costs about 27
 
 [env]
   PAWVOTE_IP_HEADER = "Fly-Client-IP"
+  # Fly.io has no spending limit, so the site has its own. A month of this machine and volume is about
+  # US$3.90. 5 GB costs at most US$0.85 more, if every byte went to the dearest region both ways
+  # (0.12 + 0.05 per GB). That stays under the US$5 of usage the free plan includes each month.
+  PAWVOTE_MONTHLY_GB = "5"
 
 [[mounts]]
   source = "pawvote_data"
@@ -15,8 +19,10 @@ primary_region = "iad"         # cheapest region; Singapore (sin) costs about 27
   internal_port = 8080
   force_https = true
   auto_stop_machines = "off"   # the demo must answer judges at once
-  auto_start_machines = true
-  min_machines_running = 1
+  auto_start_machines = false  # once the traffic limit has closed the site, a visit must not open it again
+
+[[restart]]
+  policy = "on-failure"        # a crash (any other exit code) restarts; closing at the limit exits with 0
 
 [[vm]]
   size = "shared-cpu-1x"

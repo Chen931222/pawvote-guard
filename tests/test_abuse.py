@@ -495,13 +495,15 @@ class AbuseTest(unittest.TestCase):
         self.assertEqual(self.enter(me, size=(2400, 2400))[0], 400)
         self.assertEqual(self.enter(me, size=(1600, 1600))[0], 200)
 
-    def behind_proxy(self) -> None:
+    def behind_proxy(self, **more) -> None:
         self.s.stop()
-        os.environ['PAWVOTE_IP_HEADER'] = 'Fly-Client-IP'
+        env = {'PAWVOTE_IP_HEADER': 'Fly-Client-IP', **more}
+        os.environ.update(env)
         try:
             self.assertTrue(self.s.start(), 'server did not restart')
         finally:
-            del os.environ['PAWVOTE_IP_HEADER']
+            for name in env:
+                del os.environ[name]
 
     def test_one_ipv6_block_does_not_get_a_cap_for_every_subnet(self):
         """Whoever rents a /48 owns 256 of the /56 networks the cap is counted on."""
@@ -516,6 +518,43 @@ class AbuseTest(unittest.TestCase):
         counted = self.s.counted(crowd)
         self.assertLessEqual(counted, CAP * 5)
         self.assertGreater(counted, CAP)      # several homes in one block are still more than one home
+
+    def limited(self, gb: str) -> bool:
+        self.s.stop()
+        os.environ['PAWVOTE_MONTHLY_GB'] = gb
+        try:
+            return self.s.start()
+        finally:
+            del os.environ['PAWVOTE_MONTHLY_GB']
+
+    def test_the_site_closes_itself_at_the_monthly_traffic_limit(self):
+        """The host has no spending limit, so this is the only thing between a flood and a bill."""
+        self.assertTrue(self.limited('0.003'), 'server did not restart')
+        for _ in range(200):
+            try:
+                self.fetch('/photos/tiger.jpg')
+            except OSError:
+                break
+        self.assertEqual(self.s.proc.wait(10), 0)             # 0 tells the host to leave it stopped
+        self.assertFalse(self.limited('0.003'))               # and it does not open again this month
+        self.assertEqual(self.s.proc.returncode, 0)
+        con = sqlite3.connect(self.s.db)
+        used = float(con.execute("select v from meta where k='traffic'").fetchone()[0].split()[1])
+        con.execute("update meta set v='2020-01 999999999999' where k='traffic'")
+        con.commit(); con.close()
+        self.assertTrue(3e6 <= used < 6e6, used)
+        self.assertTrue(self.limited('0.003'), 'a new month did not open')
+
+    def test_one_network_cannot_use_up_the_months_traffic(self):
+        self.behind_proxy(PAWVOTE_MONTHLY_GB='5')
+        here, elsewhere = {'Fly-Client-IP': '203.0.113.9'}, {'Fly-Client-IP': '198.51.100.4'}
+        def load(_):
+            return self.fetch('/photos/tiger.jpg', here)
+        with ThreadPoolExecutor(8) as pool:
+            got = list(pool.map(load, range(4000)))
+        self.assertEqual({code for code, _ in got}, {200, 429})
+        self.assertLess(sum(len(body) for _, body in got), 330e6)
+        self.assertEqual(self.fetch('/photos/tiger.jpg', elsewhere)[0], 200)
 
     def test_restart_survives_a_row_already_damaged(self):
         self.s.stop()

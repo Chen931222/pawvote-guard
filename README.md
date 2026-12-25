@@ -55,12 +55,12 @@ uv run python -m unittest discover -s tests     # attacks that once worked
 
 Not built yet: a real sandbox payment provider (checkout is simulated in-process), real visitor
 verification (email or similar), refunds, a contact address on the site, and real human vote logs.
-Not done yet: deployment, and the notebook is not on Kaggle.
+Not done yet: the notebook is not on Kaggle.
 
 ## Putting it online
 
-`Dockerfile` and `fly.toml` describe one 512 MB machine with a 1 GB volume on Fly.io. **The image has
-never been built or run**: there is no Docker on the machine this was written on.
+`Dockerfile` and `fly.toml` describe one 512 MB machine with a 1 GB volume on Fly.io. It runs at
+https://pawvote-guard.fly.dev (first deployed 2026-12-25).
 
 ```
 fly launch --no-deploy --copy-config            # creates the app; the name must be free
@@ -68,9 +68,18 @@ fly deploy --ha=false                           # one machine only: the database
 fly ssh console --pty -C "python -m app.server --set-password"
 ```
 
-List price on 2026-12-23 was about US$3.84 a month. The visitor's address is read from the header named
-in `PAWVOTE_IP_HEADER` (`Fly-Client-IP`). After the first deploy, send that header by hand from outside
-and check that the site ignores it: if it does not, one person can pretend to be many networks.
+List price on 2026-12-23 was about US$3.84 a month. Fly.io can warn about spending but not stop it, so the
+site stops itself: it counts traffic both ways, and at `PAWVOTE_MONTHLY_GB` (5 in `fly.toml`) it stores the
+count and exits, and the machine stays stopped. One network may load 300 MB a day. After the month turns,
+open it again with `fly machine start`. The count is our own estimate of what the host bills, not its meter,
+so set a spend alert on the host as well. Checked live on 2026-12-25 with a 5 MB limit: the site closed,
+visits did not wake it, and a forced start closed again.
+
+The visitor's address is read from the header named in `PAWVOTE_IP_HEADER` (`Fly-Client-IP`). Checked from
+outside on 2026-12-25: votes sent with a made-up `Fly-Client-IP` were recorded under the sender's real
+network. Check again on any other host: if a made-up address is believed, one person can pretend to be many
+networks.
+
 Uploads need a person to approve them, so somebody has to look at the review desk while judges are testing.
 
 ## Review desk sign-in
